@@ -270,6 +270,7 @@ var defaultConfig = &Config{
 			},
 			JwksRatelimitQuota:               1000,
 			JwksRatelimitTimeWindowInSeconds: 10,
+			AllowedApplicationAttributes:     []string{"app_display_name"},
 		},
 		Cache: cache{
 			Enabled:     true,
