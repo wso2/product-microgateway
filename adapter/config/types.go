@@ -444,6 +444,10 @@ type jwtGenerator struct {
 	Keypair                          []KeyPair
 	JwksRatelimitQuota               uint32
 	JwksRatelimitTimeWindowInSeconds uint32
+	// AllowedApplicationAttributes are the application attribute names that are allowed to
+	// reach the enforcer, and therefore the applicationAttributes claim of the backend JWT.
+	// Any attribute not listed here is dropped by the adapter.
+	AllowedApplicationAttributes []string
 }
 
 // KeyPair represents hthe rsa keypair used for signing JWTs

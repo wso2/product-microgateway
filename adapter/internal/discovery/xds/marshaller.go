@@ -620,6 +620,13 @@ func marshalSubscription(subscriptionInternal *types.Subscription) *subscription
 }
 
 func marshalApplication(appInternal *types.Application) *subscription.Application {
+	var allowedAttributes []string
+	conf, errReadConfig := config.ReadConfigs()
+	if errReadConfig == nil {
+		allowedAttributes = conf.Enforcer.JwtGenerator.AllowedApplicationAttributes
+	} else {
+		logger.LoggerXds.Errorf("Error while reading configs to filter application attributes: %v", errReadConfig)
+	}
 	app := &subscription.Application{
 		Uuid:         appInternal.UUID,
 		Id:           appInternal.ID,
@@ -629,7 +636,7 @@ func marshalApplication(appInternal *types.Application) *subscription.Applicatio
 		Policy:       appInternal.Policy,
 		TokenType:    appInternal.TokenType,
 		GroupIds:     appInternal.GroupIds,
-		Attributes:   appInternal.Attributes,
+		Attributes:   filterApplicationAttributes(appInternal.Attributes, allowedAttributes),
 		TenantId:     appInternal.TenantID,
 		TenantDomain: appInternal.TenantDomain,
 		Timestamp:    appInternal.TimeStamp,
@@ -638,6 +645,22 @@ func marshalApplication(appInternal *types.Application) *subscription.Applicatio
 		app.TenantDomain = config.GetControlPlaneConnectedTenantDomain()
 	}
 	return app
+}
+
+// filterApplicationAttributes drops the application attributes that are not in the allow list.
+// Attributes sent to the enforcer end up in the applicationAttributes claim of the backend JWT,
+// so only the ones we explicitly allow are passed on.
+func filterApplicationAttributes(attributes map[string]string, allowedAttributes []string) map[string]string {
+	if len(attributes) == 0 || len(allowedAttributes) == 0 {
+		return nil
+	}
+	filtered := make(map[string]string)
+	for _, allowedAttribute := range allowedAttributes {
+		if value, found := attributes[allowedAttribute]; found {
+			filtered[allowedAttribute] = value
+		}
+	}
+	return filtered
 }
 
 func marshalKeyMapping(keyMappingInternal *types.ApplicationKeyMapping) *subscription.ApplicationKeyMapping {
