@@ -901,6 +901,46 @@ func TestGetCorsPolicyOriginsMatchedLiterally(t *testing.T) {
 	}
 }
 
+// TestGetCorsPolicyOriginsRegexMatchFallback verifies that, when ENABLE_CORS_ORIGIN_REGEX_MATCH is
+// enabled, allowed origins use the previous quoted SafeRegex matchers.
+func TestGetCorsPolicyOriginsRegexMatchFallback(t *testing.T) {
+	previous := corsOriginRegexMatchEnabled
+	corsOriginRegexMatchEnabled = true
+	defer func() { corsOriginRegexMatchEnabled = previous }()
+
+	origins := []string{"*", "https://*.example.com", "https://a.example.com:8443"}
+	corsPolicy := getCorsPolicy(&model.CorsConfig{
+		Enabled:                   true,
+		AccessControlAllowOrigins: origins,
+	})
+	assert.NotNil(t, corsPolicy, "Cors Policy should not be null.")
+	matchers := corsPolicy.GetAllowOriginStringMatch()
+	assert.Equal(t, len(origins), len(matchers), "Cors Allowed Origins count mismatch.")
+	for i, origin := range origins {
+		assert.Equal(t, regexp.QuoteMeta(origin), matchers[i].GetSafeRegex().GetRegex(),
+			"Cors Allowed Origin should be a quoted regex.")
+		assert.Empty(t, matchers[i].GetExact(), "Cors Allowed Origin should not be an exact matcher.")
+	}
+}
+
+func TestIsCorsOriginRegexMatchEnabled(t *testing.T) {
+	tests := []struct {
+		value    string
+		expected bool
+	}{
+		{"", false},
+		{"false", false},
+		{"true", true},
+		{"TRUE", true},
+		{"invalid", false},
+	}
+	for _, test := range tests {
+		t.Setenv(corsOriginRegexMatchEnvVar, test.value)
+		assert.Equal(t, test.expected, isCorsOriginRegexMatchEnabled(),
+			"Unexpected result for %s=%q", corsOriginRegexMatchEnvVar, test.value)
+	}
+}
+
 func generateRouteCreateParamsForUnitTests(title string, apiType string, vhost string, xWso2Basepath string, version string, endpointBasepath string,
 	resourcePathParam string, resourceMethods []string, prodClusterName string,
 	corsConfig *model.CorsConfig, enableRSTRetry bool) *routeCreateParams {

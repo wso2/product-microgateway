@@ -1705,6 +1705,52 @@ func getUpgradeConfig(apiType string) []*routev3.RouteAction_UpgradeConfig {
 	return upgradeConfig
 }
 
+// corsOriginRegexMatchEnvVar is the environment variable that switches CORS allowed origins back to
+// the previous regex matchers. It is a fallback switch: unset or false (the default) uses exact matchers.
+const corsOriginRegexMatchEnvVar = "ENABLE_CORS_ORIGIN_REGEX_MATCH"
+
+var corsOriginRegexMatchEnabled = isCorsOriginRegexMatchEnabled()
+
+// isCorsOriginRegexMatchEnabled reads corsOriginRegexMatchEnvVar. A missing or invalid value means false.
+func isCorsOriginRegexMatchEnabled() bool {
+	value := os.Getenv(corsOriginRegexMatchEnvVar)
+	enabled, err := strconv.ParseBool(value)
+	if err != nil {
+		if value != "" {
+			logger.LoggerOasparser.Warnf("Invalid value %q for %s, using exact match for CORS allowed origins.",
+				value, corsOriginRegexMatchEnvVar)
+		}
+		return false
+	}
+	if enabled {
+		logger.LoggerOasparser.Infof("%s is true, using regex match for CORS allowed origins.",
+			corsOriginRegexMatchEnvVar)
+	}
+	return enabled
+}
+
+// getCorsOriginMatcher returns the matcher for a CORS allowed origin. Origins are matched literally.
+// The exact matcher is equivalent to the full-match SafeRegex of regexp.QuoteMeta(origin), but avoids
+// compiling one RE2 program per origin per route in the router, which dominated router memory for
+// APIs with large origin lists. The regex matcher is kept behind corsOriginRegexMatchEnvVar as a fallback.
+func getCorsOriginMatcher(origin string) *envoy_type_matcherv3.StringMatcher {
+	if corsOriginRegexMatchEnabled {
+		return &envoy_type_matcherv3.StringMatcher{
+			MatchPattern: &envoy_type_matcherv3.StringMatcher_SafeRegex{
+				SafeRegex: &envoy_type_matcherv3.RegexMatcher{
+					// adds escape character when necessary
+					Regex: regexp.QuoteMeta(origin),
+				},
+			},
+		}
+	}
+	return &envoy_type_matcherv3.StringMatcher{
+		MatchPattern: &envoy_type_matcherv3.StringMatcher_Exact{
+			Exact: origin,
+		},
+	}
+}
+
 func getCorsPolicy(corsConfig *model.CorsConfig) *cors_filter_v3.CorsPolicy {
 
 	if corsConfig == nil || !corsConfig.Enabled {
@@ -1719,15 +1765,7 @@ func getCorsPolicy(corsConfig *model.CorsConfig) *cors_filter_v3.CorsPolicy {
 
 	stringMatcherArray := []*envoy_type_matcherv3.StringMatcher{}
 	for _, origin := range corsConfig.AccessControlAllowOrigins {
-		// Origins are matched literally. An exact matcher is equivalent to the previous full-match
-		// SafeRegex of regexp.QuoteMeta(origin), but avoids compiling one RE2 program per origin per
-		// route in the router, which dominated router memory for APIs with large origin lists.
-		exactMatcher := &envoy_type_matcherv3.StringMatcher{
-			MatchPattern: &envoy_type_matcherv3.StringMatcher_Exact{
-				Exact: origin,
-			},
-		}
-		stringMatcherArray = append(stringMatcherArray, exactMatcher)
+		stringMatcherArray = append(stringMatcherArray, getCorsOriginMatcher(origin))
 	}
 
 	corsPolicy := &cors_filter_v3.CorsPolicy{
