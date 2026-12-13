@@ -1,18 +1,19 @@
 /*
- *  Copyright (c) 2020, WSO2 Inc. (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) 2020-2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- *  Licensed under the Apache License, Version 2.0 (the "License");
- *  you may not use this file except in compliance with the License.
- *  You may obtain a copy of the License at
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *  http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
- *  Unless required by applicable law or agreed to in writing, software
- *  distributed under the License is distributed on an "AS IS" BASIS,
- *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- *  See the License for the specific language governing permissions and
- *  limitations under the License.
- *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
  */
 
 package envoyconf
@@ -827,8 +828,8 @@ func TestGetCorsPolicy(t *testing.T) {
 	// To make sure that the allow headers in the config passed is not modified.
 	assert.Equal(t, 2, len(corsConfigModel2.AccessControlAllowHeaders), "Cors Config is modified which is not supposed to be modified.")
 	assert.NotEmpty(t, corsPolicy2.GetAllowOriginStringMatch(), "Cors Allowded Origins should not be null.")
-	assert.Equal(t, regexp.QuoteMeta("http://test.com"),
-		corsPolicy2.GetAllowOriginStringMatch()[0].GetSafeRegex().GetRegex(),
+	assert.Equal(t, "http://test.com",
+		corsPolicy2.GetAllowOriginStringMatch()[0].GetExact(),
 		"Cors Allowed Origin Header mismatch")
 	assert.NotNil(t, corsPolicy2.GetAllowMethods())
 	assert.Equal(t, "GET, POST", corsPolicy2.GetAllowMethods(), "Cors allow methods mismatch.")
@@ -844,11 +845,11 @@ func TestGetCorsPolicy(t *testing.T) {
 	assert.Equal(t, "x-choreo-test-session-id", corsPolicy3.GetAllowHeaders(), "Cors Allow headers mismatch")
 	assert.Empty(t, corsPolicy3.GetExposeHeaders(), "Cors Expose Headers should be null.")
 	assert.NotEmpty(t, corsPolicy3.GetAllowOriginStringMatch(), "Cors Allowded Origins should not be null.")
-	assert.Equal(t, regexp.QuoteMeta("http://test1.com"),
-		corsPolicy3.GetAllowOriginStringMatch()[0].GetSafeRegex().GetRegex(),
+	assert.Equal(t, "http://test1.com",
+		corsPolicy3.GetAllowOriginStringMatch()[0].GetExact(),
 		"Cors Allowed Origin Header mismatch")
-	assert.Equal(t, regexp.QuoteMeta("http://test2.com"),
-		corsPolicy3.GetAllowOriginStringMatch()[1].GetSafeRegex().GetRegex(),
+	assert.Equal(t, "http://test2.com",
+		corsPolicy3.GetAllowOriginStringMatch()[1].GetExact(),
 		"Cors Allowed Origin Header mismatch")
 	assert.Empty(t, corsPolicy3.GetAllowCredentials(), "Allow Credential property should not be assigned.")
 
@@ -874,6 +875,70 @@ func TestGetCorsPolicy(t *testing.T) {
 	assert.Nilf(t, err, "Error while parsing Cors Configuration %v", corsConfig2)
 	assert.NotEmpty(t, corsConfig2.GetAllowOriginStringMatch(), "Cors AllowOriginStringMatch should not be empty.")
 	assert.NotEmpty(t, corsConfig2.GetAllowMethods(), "Cors AllowMethods should not be empty.")
+}
+
+// TestGetCorsPolicyOriginsMatchedLiterally verifies that allowed origins are passed to Envoy as exact
+// (literal) matchers, so that "*" and origins that look like patterns or contain regex metacharacters
+// are not interpreted as regular expressions.
+func TestGetCorsPolicyOriginsMatchedLiterally(t *testing.T) {
+	origins := []string{
+		"*",
+		"https://*.example.com",
+		"https://a.example.com:8443",
+		"https://(a|b).example.com/[x]?+$^",
+	}
+	corsPolicy := getCorsPolicy(&model.CorsConfig{
+		Enabled:                   true,
+		AccessControlAllowOrigins: origins,
+	})
+	assert.NotNil(t, corsPolicy, "Cors Policy should not be null.")
+	matchers := corsPolicy.GetAllowOriginStringMatch()
+	assert.Equal(t, len(origins), len(matchers), "Cors Allowed Origins count mismatch.")
+	for i, origin := range origins {
+		assert.Equal(t, origin, matchers[i].GetExact(), "Cors Allowed Origin should be matched exactly.")
+		assert.Nil(t, matchers[i].GetSafeRegex(), "Cors Allowed Origin should not be a regex matcher.")
+		assert.False(t, matchers[i].GetIgnoreCase(), "Cors Allowed Origin match should be case sensitive.")
+	}
+}
+
+// TestGetCorsPolicyOriginsRegexMatchFallback verifies that, when ENABLE_CORS_ORIGIN_REGEX_MATCH is
+// enabled, allowed origins use the previous quoted SafeRegex matchers.
+func TestGetCorsPolicyOriginsRegexMatchFallback(t *testing.T) {
+	previous := corsOriginRegexMatchEnabled
+	corsOriginRegexMatchEnabled = true
+	defer func() { corsOriginRegexMatchEnabled = previous }()
+
+	origins := []string{"*", "https://*.example.com", "https://a.example.com:8443"}
+	corsPolicy := getCorsPolicy(&model.CorsConfig{
+		Enabled:                   true,
+		AccessControlAllowOrigins: origins,
+	})
+	assert.NotNil(t, corsPolicy, "Cors Policy should not be null.")
+	matchers := corsPolicy.GetAllowOriginStringMatch()
+	assert.Equal(t, len(origins), len(matchers), "Cors Allowed Origins count mismatch.")
+	for i, origin := range origins {
+		assert.Equal(t, regexp.QuoteMeta(origin), matchers[i].GetSafeRegex().GetRegex(),
+			"Cors Allowed Origin should be a quoted regex.")
+		assert.Empty(t, matchers[i].GetExact(), "Cors Allowed Origin should not be an exact matcher.")
+	}
+}
+
+func TestIsCorsOriginRegexMatchEnabled(t *testing.T) {
+	tests := []struct {
+		value    string
+		expected bool
+	}{
+		{"", false},
+		{"false", false},
+		{"true", true},
+		{"TRUE", true},
+		{"invalid", false},
+	}
+	for _, test := range tests {
+		t.Setenv(corsOriginRegexMatchEnvVar, test.value)
+		assert.Equal(t, test.expected, isCorsOriginRegexMatchEnabled(),
+			"Unexpected result for %s=%q", corsOriginRegexMatchEnvVar, test.value)
+	}
 }
 
 func generateRouteCreateParamsForUnitTests(title string, apiType string, vhost string, xWso2Basepath string, version string, endpointBasepath string,

@@ -1,18 +1,19 @@
 /*
- *  Copyright (c) 2020, WSO2 Inc. (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) 2020-2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- *  Licensed under the Apache License, Version 2.0 (the "License");
- *  you may not use this file except in compliance with the License.
- *  You may obtain a copy of the License at
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *  http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
- *  Unless required by applicable law or agreed to in writing, software
- *  distributed under the License is distributed on an "AS IS" BASIS,
- *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- *  See the License for the specific language governing permissions and
- *  limitations under the License.
- *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
  */
 
 package envoyconf
@@ -1704,6 +1705,52 @@ func getUpgradeConfig(apiType string) []*routev3.RouteAction_UpgradeConfig {
 	return upgradeConfig
 }
 
+// corsOriginRegexMatchEnvVar is the environment variable that switches CORS allowed origins back to
+// the previous regex matchers. It is a fallback switch: unset or false (the default) uses exact matchers.
+const corsOriginRegexMatchEnvVar = "ENABLE_CORS_ORIGIN_REGEX_MATCH"
+
+var corsOriginRegexMatchEnabled = isCorsOriginRegexMatchEnabled()
+
+// isCorsOriginRegexMatchEnabled reads corsOriginRegexMatchEnvVar. A missing or invalid value means false.
+func isCorsOriginRegexMatchEnabled() bool {
+	value := os.Getenv(corsOriginRegexMatchEnvVar)
+	enabled, err := strconv.ParseBool(value)
+	if err != nil {
+		if value != "" {
+			logger.LoggerOasparser.Warnf("Invalid value %q for %s, using exact match for CORS allowed origins.",
+				value, corsOriginRegexMatchEnvVar)
+		}
+		return false
+	}
+	if enabled {
+		logger.LoggerOasparser.Infof("%s is true, using regex match for CORS allowed origins.",
+			corsOriginRegexMatchEnvVar)
+	}
+	return enabled
+}
+
+// getCorsOriginMatcher returns the matcher for a CORS allowed origin. Origins are matched literally.
+// The exact matcher is equivalent to the full-match SafeRegex of regexp.QuoteMeta(origin), but avoids
+// compiling one RE2 program per origin per route in the router, which dominated router memory for
+// APIs with large origin lists. The regex matcher is kept behind corsOriginRegexMatchEnvVar as a fallback.
+func getCorsOriginMatcher(origin string) *envoy_type_matcherv3.StringMatcher {
+	if corsOriginRegexMatchEnabled {
+		return &envoy_type_matcherv3.StringMatcher{
+			MatchPattern: &envoy_type_matcherv3.StringMatcher_SafeRegex{
+				SafeRegex: &envoy_type_matcherv3.RegexMatcher{
+					// adds escape character when necessary
+					Regex: regexp.QuoteMeta(origin),
+				},
+			},
+		}
+	}
+	return &envoy_type_matcherv3.StringMatcher{
+		MatchPattern: &envoy_type_matcherv3.StringMatcher_Exact{
+			Exact: origin,
+		},
+	}
+}
+
 func getCorsPolicy(corsConfig *model.CorsConfig) *cors_filter_v3.CorsPolicy {
 
 	if corsConfig == nil || !corsConfig.Enabled {
@@ -1718,15 +1765,7 @@ func getCorsPolicy(corsConfig *model.CorsConfig) *cors_filter_v3.CorsPolicy {
 
 	stringMatcherArray := []*envoy_type_matcherv3.StringMatcher{}
 	for _, origin := range corsConfig.AccessControlAllowOrigins {
-		regexMatcher := &envoy_type_matcherv3.StringMatcher{
-			MatchPattern: &envoy_type_matcherv3.StringMatcher_SafeRegex{
-				SafeRegex: &envoy_type_matcherv3.RegexMatcher{
-					// adds escape character when necessary
-					Regex: regexp.QuoteMeta(origin),
-				},
-			},
-		}
-		stringMatcherArray = append(stringMatcherArray, regexMatcher)
+		stringMatcherArray = append(stringMatcherArray, getCorsOriginMatcher(origin))
 	}
 
 	corsPolicy := &cors_filter_v3.CorsPolicy{
