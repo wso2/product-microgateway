@@ -1,18 +1,19 @@
 /*
- *  Copyright (c) 2020, WSO2 Inc. (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) 2020-2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- *  Licensed under the Apache License, Version 2.0 (the "License");
- *  you may not use this file except in compliance with the License.
- *  You may obtain a copy of the License at
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *  http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
- *  Unless required by applicable law or agreed to in writing, software
- *  distributed under the License is distributed on an "AS IS" BASIS,
- *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- *  See the License for the specific language governing permissions and
- *  limitations under the License.
- *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
  */
 
 package envoyconf
@@ -1718,15 +1719,15 @@ func getCorsPolicy(corsConfig *model.CorsConfig) *cors_filter_v3.CorsPolicy {
 
 	stringMatcherArray := []*envoy_type_matcherv3.StringMatcher{}
 	for _, origin := range corsConfig.AccessControlAllowOrigins {
-		regexMatcher := &envoy_type_matcherv3.StringMatcher{
-			MatchPattern: &envoy_type_matcherv3.StringMatcher_SafeRegex{
-				SafeRegex: &envoy_type_matcherv3.RegexMatcher{
-					// adds escape character when necessary
-					Regex: regexp.QuoteMeta(origin),
-				},
+		// Origins are matched literally. An exact matcher is equivalent to the previous full-match
+		// SafeRegex of regexp.QuoteMeta(origin), but avoids compiling one RE2 program per origin per
+		// route in the router, which dominated router memory for APIs with large origin lists.
+		exactMatcher := &envoy_type_matcherv3.StringMatcher{
+			MatchPattern: &envoy_type_matcherv3.StringMatcher_Exact{
+				Exact: origin,
 			},
 		}
-		stringMatcherArray = append(stringMatcherArray, regexMatcher)
+		stringMatcherArray = append(stringMatcherArray, exactMatcher)
 	}
 
 	corsPolicy := &cors_filter_v3.CorsPolicy{
