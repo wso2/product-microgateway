@@ -1,12 +1,12 @@
 <!--
-  ~ Copyright (c) WSO2 Inc. (http://www.wso2.org) All Rights Reserved.
+  ~ Copyright (c) 2020-2026, Choreo Labs LLC. (https://choreolabs.com).
   ~
-  ~ WSO2 Inc. licenses this file to you under the Apache License,
+  ~ Choreo Labs licenses this file to you under the Apache License,
   ~ Version 2.0 (the "License"); you may not use this file except
   ~ in compliance with the License.
   ~ You may obtain a copy of the License at
   ~
-  ~    http://www.apache.org/licenses/LICENSE-2.0
+  ~ http://www.apache.org/licenses/LICENSE-2.0
   ~
   ~ Unless required by applicable law or agreed to in writing,
   ~ software distributed under the License is distributed on an
@@ -559,6 +559,13 @@
                 <artifactId>woodstox-core</artifactId>
                 <version>${woodstox-core.version}</version>
             </dependency>
+            <!-- To prevent using a vulnerable version of proton-j (CVE-2026-66274)
+                    coming as a transitive dependency of azure-messaging-eventhubs -->
+            <dependency>
+                <groupId>org.apache.qpid</groupId>
+                <artifactId>proton-j</artifactId>
+                <version>${proton-j.version}</version>
+            </dependency>
             <!-- upgrades apache tomcat annotations version used for jaeger tracing -->
             <dependency>
                 <groupId>org.apache.tomcat</groupId>
@@ -637,6 +644,7 @@
         <andes.client.version>3.3.12</andes.client.version>
         <azure.messaging.eventhubs.version>5.6.0</azure.messaging.eventhubs.version>
         <woodstox-core.version>6.4.0</woodstox-core.version>
+        <proton-j.version>0.35.0</proton-j.version>
         <carbon.apimgt.version>9.0.369.12</carbon.apimgt.version>
         <build.helper.plugin.version>3.2.0</build.helper.plugin.version>
         <commons.version>3.12.0</commons.version>
