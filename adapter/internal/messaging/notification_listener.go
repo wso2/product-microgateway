@@ -340,7 +340,7 @@ func handleApplicationEvents(data []byte, eventType string) {
 		app := types.Application{UUID: applicationEvent.UUID, ID: applicationEvent.ApplicationID,
 			Name: applicationEvent.ApplicationName, SubName: applicationEvent.Subscriber,
 			Policy: applicationEvent.ApplicationPolicy, TokenType: applicationEvent.TokenType,
-			GroupIds: applicationEvent.GroupID, Attributes: nil,
+			GroupIds: applicationEvent.GroupID, Attributes: applicationEvent.Attributes,
 			TenantID: -1, TenantDomain: applicationEvent.TenantDomain, TimeStamp: applicationEvent.TimeStamp}
 
 		if isLaterEvent(applicationListTimeStampMap, fmt.Sprint(applicationEvent.ApplicationID), applicationEvent.TimeStamp) {
@@ -483,8 +483,8 @@ func handlePolicyEvents(data []byte, eventType string) {
 			return
 		}
 		xds.UpdateEnforcerSubscriptionPolicies(subscriptionPolicyList)
-		logger.LoggerInternalMsg.Debugf("Subscription policy event altered xDS caches of the rate-limiter and enforcer. Event type: %s, Organization: " + 
-		"%s, Subscription Policy: %s", subscriptionPolicyEvent.Event.Type, subscriptionPolicy.Organization, subscriptionPolicy.Name)
+		logger.LoggerInternalMsg.Debugf("Subscription policy event altered xDS caches of the rate-limiter and enforcer. Event type: %s, Organization: "+
+			"%s, Subscription Policy: %s", subscriptionPolicyEvent.Event.Type, subscriptionPolicy.Organization, subscriptionPolicy.Name)
 	}
 }
 

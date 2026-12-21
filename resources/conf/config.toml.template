@@ -330,6 +330,9 @@ enabled = true
   jwksRatelimitQuota = 1000
   # JWKS Endpoint rate limiting time window
   jwksRatelimitTimeWindowInSeconds = 10
+  # Application attributes that are allowed in the applicationAttributes claim of the backend JWT.
+  # Attributes that are not listed here are dropped by the adapter and never reach the gateway.
+  allowedApplicationAttributes = ["app_display_name"]
   # Key-Certificate pairs used for JWT Generation. Multiple Certificates could be added to generate multiple JWK
   # Entries. This is to do certificate rotation.
   [[enforcer.jwtGenerator.keypair]]
