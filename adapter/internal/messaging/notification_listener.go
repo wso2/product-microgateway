@@ -201,7 +201,9 @@ func handleAPIEvents(data []byte, eventType string) {
 
 	for _, env := range apiEvent.GatewayLabels {
 		if isLaterEvent(apiListTimeStampMap, apiEvent.UUID+":"+env, apiEvent.TimeStamp) {
-			break
+			// The guard is kept per gateway label. Skipping the stale label must not
+			// skip the labels that have no newer event of their own.
+			continue
 		}
 		// removeFromGateway event with multiple labels could only appear when the API is subjected
 		// to delete. Hence we could simply delete after checking against just one iteration.

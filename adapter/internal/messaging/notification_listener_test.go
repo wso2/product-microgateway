@@ -19,15 +19,25 @@ package messaging
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 )
 
 func apiEventData(uuid string, timeStamp int64, eventType string) []byte {
+	return apiEventDataForLabels(uuid, timeStamp, eventType, []string{"Default"})
+}
+
+func apiEventDataForLabels(uuid string, timeStamp int64, eventType string, labels []string) []byte {
+	quotedLabels := make([]string, len(labels))
+	for i, label := range labels {
+		quotedLabels[i] = fmt.Sprintf("%q", label)
+	}
 	return []byte(fmt.Sprintf(`{"uuid":%q,"apiName":"PizzaShack","apiVersion":"v1","apiContext":"/pizzashack/v1",`+
 		`"apiType":"HTTP","apiStatus":"CREATED","tenantDomain":"carbon.super","eventId":"e1",`+
-		`"timeStamp":%d,"type":%q,"gatewayLabels":["Default"]}`, uuid, timeStamp, eventType))
+		`"timeStamp":%d,"type":%q,"gatewayLabels":[%s]}`, uuid, timeStamp, eventType,
+		strings.Join(quotedLabels, ",")))
 }
 
 // handleAPIEvents keeps the timestamp of the last event it applied per API and
@@ -44,4 +54,19 @@ func TestAPIEventTimestampIsRecordedForTheOrderingGuard(t *testing.T) {
 	handleAPIEvents(apiEventData(uuid, 1600000000000, "API_CREATE"), "API_CREATE")
 	assert.Equal(t, int64(1700000000000), apiListTimeStampMap[uuid+":Default"],
 		"an event older than the one already applied should not replace the recorded timestamp")
+}
+
+// The guard is kept per API and gateway label, so a stale event for one label
+// must not stop the event from being applied to the other labels it names.
+func TestStaleEventForOneLabelDoesNotSkipTheOthers(t *testing.T) {
+	uuid := "9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a"
+
+	handleAPIEvents(apiEventDataForLabels(uuid, 1700000000000, "API_CREATE", []string{"Default"}), "API_CREATE")
+	assert.Equal(t, int64(1700000000000), apiListTimeStampMap[uuid+":Default"])
+
+	handleAPIEvents(apiEventDataForLabels(uuid, 1600000000000, "API_CREATE", []string{"Default", "Prod"}), "API_CREATE")
+	assert.Equal(t, int64(1700000000000), apiListTimeStampMap[uuid+":Default"],
+		"the stale label keeps the timestamp of the event already applied")
+	assert.Equal(t, int64(1600000000000), apiListTimeStampMap[uuid+":Prod"],
+		"the label without a newer event should still be processed")
 }
