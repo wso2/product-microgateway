@@ -1,0 +1,47 @@
+/*
+ *  Copyright (c) 2026, WSO2 LLC. (http://www.wso2.com) All Rights Reserved.
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *  http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ *
+ */
+
+package messaging
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
+
+func apiEventData(uuid string, timeStamp int64, eventType string) []byte {
+	return []byte(fmt.Sprintf(`{"uuid":%q,"apiName":"PizzaShack","apiVersion":"v1","apiContext":"/pizzashack/v1",`+
+		`"apiType":"HTTP","apiStatus":"CREATED","tenantDomain":"carbon.super","eventId":"e1",`+
+		`"timeStamp":%d,"type":%q,"gatewayLabels":["Default"]}`, uuid, timeStamp, eventType))
+}
+
+// handleAPIEvents keeps the timestamp of the last event it applied per API and
+// gateway, so that an event arriving after a newer one for the same API is
+// dropped instead of being applied over it. This checks that the timestamp it
+// records is the one carried by the event.
+func TestAPIEventTimestampIsRecordedForTheOrderingGuard(t *testing.T) {
+	uuid := "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+
+	handleAPIEvents(apiEventData(uuid, 1700000000000, "API_CREATE"), "API_CREATE")
+	assert.Equal(t, int64(1700000000000), apiListTimeStampMap[uuid+":Default"],
+		"the timestamp of the event that was applied should be recorded for the API and gateway")
+
+	handleAPIEvents(apiEventData(uuid, 1600000000000, "API_CREATE"), "API_CREATE")
+	assert.Equal(t, int64(1700000000000), apiListTimeStampMap[uuid+":Default"],
+		"an event older than the one already applied should not replace the recorded timestamp")
+}

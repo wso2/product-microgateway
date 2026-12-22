@@ -160,7 +160,6 @@ func handleDefaultVersionUpdate(event msg.APIEvent) {
 func handleAPIEvents(data []byte, eventType string) {
 	var (
 		apiEvent              msg.APIEvent
-		currentTimeStamp      int64 = apiEvent.Event.TimeStamp
 		isDefaultVersionEvent bool
 	)
 
@@ -201,7 +200,7 @@ func handleAPIEvents(data []byte, eventType string) {
 	}
 
 	for _, env := range apiEvent.GatewayLabels {
-		if isLaterEvent(apiListTimeStampMap, apiEvent.UUID+":"+env, currentTimeStamp) {
+		if isLaterEvent(apiListTimeStampMap, apiEvent.UUID+":"+env, apiEvent.TimeStamp) {
 			break
 		}
 		// removeFromGateway event with multiple labels could only appear when the API is subjected
