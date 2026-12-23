@@ -23,6 +23,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/wso2/product-microgateway/adapter/internal/discovery/xds"
+	"github.com/wso2/product-microgateway/adapter/pkg/eventhub/types"
 )
 
 func apiEventData(uuid string, timeStamp int64, eventType string) []byte {
@@ -69,4 +71,29 @@ func TestStaleEventForOneLabelDoesNotSkipTheOthers(t *testing.T) {
 		"the stale label keeps the timestamp of the event already applied")
 	assert.Equal(t, int64(1600000000000), apiListTimeStampMap[uuid+":Prod"],
 		"the label without a newer event should still be processed")
+}
+
+// A removal applies only to the labels it is not stale for, so the API stays on
+// the label that a newer event was already applied to.
+func TestStaleRemovalKeepsTheAPIOnThatLabel(t *testing.T) {
+	uuid := "5d4c3b2a-1f0e-4d9c-8b7a-6e5f4d3c2b1a"
+	apiList := &types.APIList{List: []types.API{{UUID: uuid, Name: "PizzaShack", Version: "v1"}}}
+	xds.MarshalAPIMetataAndReturnList(apiList, nil, "Default")
+	xds.MarshalAPIMetataAndReturnList(apiList, nil, "Prod")
+
+	handleAPIEvents(apiEventDataForLabels(uuid, 1700000000000, "API_CREATE", []string{"Default"}), "API_CREATE")
+	handleAPIEvents(apiEventDataForLabels(uuid, 1600000000000, removeAPIFromGateway, []string{"Default", "Prod"}),
+		removeAPIFromGateway)
+
+	assert.True(t, xds.CheckIfAPIMetadataIsAlreadyAvailable(uuid, "Default"),
+		"the label with a newer event should keep the API")
+	assert.False(t, xds.CheckIfAPIMetadataIsAlreadyAvailable(uuid, "Prod"),
+		"the label without a newer event should lose the API")
+	assert.Equal(t, int64(1700000000000), apiListTimeStampMap[uuid+":Default"])
+	assert.Equal(t, int64(1600000000000), apiListTimeStampMap[uuid+":Prod"])
+
+	handleAPIEvents(apiEventDataForLabels(uuid, 1800000000000, removeAPIFromGateway, []string{"Default"}),
+		removeAPIFromGateway)
+	assert.False(t, xds.CheckIfAPIMetadataIsAlreadyAvailable(uuid, "Default"),
+		"a removal newer than the last event should be applied")
 }
