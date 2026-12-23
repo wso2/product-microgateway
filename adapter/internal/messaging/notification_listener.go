@@ -160,7 +160,6 @@ func handleDefaultVersionUpdate(event msg.APIEvent) {
 func handleAPIEvents(data []byte, eventType string) {
 	var (
 		apiEvent              msg.APIEvent
-		currentTimeStamp      int64 = apiEvent.Event.TimeStamp
 		isDefaultVersionEvent bool
 	)
 
@@ -200,21 +199,32 @@ func handleAPIEvents(data []byte, eventType string) {
 		go synchronizer.FetchAPIsFromControlPlane(apiEvent.UUID, apiEvent.GatewayLabels)
 	}
 
-	for _, env := range apiEvent.GatewayLabels {
-		if isLaterEvent(apiListTimeStampMap, apiEvent.UUID+":"+env, currentTimeStamp) {
-			break
-		}
-		// removeFromGateway event with multiple labels could only appear when the API is subjected
-		// to delete. Hence we could simply delete after checking against just one iteration.
-		if strings.EqualFold(removeAPIFromGateway, apiEvent.Event.Type) {
-			xds.DeleteAPIWithAPIMEvent(apiEvent.UUID, apiEvent.TenantDomain, apiEvent.GatewayLabels, "")
-			for _, env := range apiEvent.GatewayLabels {
-				xdsAPIList := xds.DeleteAPIAndReturnList(apiEvent.UUID, apiEvent.TenantDomain, env)
-				if xdsAPIList != nil {
-					xds.UpdateEnforcerAPIList(env, xdsAPIList)
-				}
+	if strings.EqualFold(removeAPIFromGateway, apiEvent.Event.Type) {
+		// Only the labels without a newer event of their own are removed.
+		labels := make([]string, 0, len(apiEvent.GatewayLabels))
+		for _, env := range apiEvent.GatewayLabels {
+			if !isLaterEvent(apiListTimeStampMap, apiEvent.UUID+":"+env, apiEvent.TimeStamp) {
+				labels = append(labels, env)
 			}
-			break
+		}
+		if len(labels) == 0 {
+			return
+		}
+		xds.DeleteAPIWithAPIMEvent(apiEvent.UUID, apiEvent.TenantDomain, labels, "")
+		for _, env := range labels {
+			xdsAPIList := xds.DeleteAPIAndReturnList(apiEvent.UUID, apiEvent.TenantDomain, env)
+			if xdsAPIList != nil {
+				xds.UpdateEnforcerAPIList(env, xdsAPIList)
+			}
+		}
+		return
+	}
+
+	for _, env := range apiEvent.GatewayLabels {
+		if isLaterEvent(apiListTimeStampMap, apiEvent.UUID+":"+env, apiEvent.TimeStamp) {
+			// The guard is kept per gateway label. Skipping the stale label must not
+			// skip the labels that have no newer event of their own.
+			continue
 		}
 		if strings.EqualFold(deployAPIToGateway, apiEvent.Event.Type) {
 			conf, _ := config.ReadConfigs()
