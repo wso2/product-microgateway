@@ -42,12 +42,23 @@ func apiEventDataForLabels(uuid string, timeStamp int64, eventType string, label
 		strings.Join(quotedLabels, ",")))
 }
 
+// clearTimestampsAfterTest drops the timestamps a test recorded, so that it can
+// run again in the same process.
+func clearTimestampsAfterTest(t *testing.T, uuid string, labels ...string) {
+	t.Cleanup(func() {
+		for _, label := range labels {
+			delete(apiListTimeStampMap, uuid+":"+label)
+		}
+	})
+}
+
 // handleAPIEvents keeps the timestamp of the last event it applied per API and
 // gateway, so that an event arriving after a newer one for the same API is
 // dropped instead of being applied over it. This checks that the timestamp it
 // records is the one carried by the event.
 func TestAPIEventTimestampIsRecordedForTheOrderingGuard(t *testing.T) {
 	uuid := "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+	clearTimestampsAfterTest(t, uuid, "Default")
 
 	handleAPIEvents(apiEventData(uuid, 1700000000000, "API_CREATE"), "API_CREATE")
 	assert.Equal(t, int64(1700000000000), apiListTimeStampMap[uuid+":Default"],
@@ -62,6 +73,7 @@ func TestAPIEventTimestampIsRecordedForTheOrderingGuard(t *testing.T) {
 // must not stop the event from being applied to the other labels it names.
 func TestStaleEventForOneLabelDoesNotSkipTheOthers(t *testing.T) {
 	uuid := "9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a"
+	clearTimestampsAfterTest(t, uuid, "Default", "Prod")
 
 	handleAPIEvents(apiEventDataForLabels(uuid, 1700000000000, "API_CREATE", []string{"Default"}), "API_CREATE")
 	assert.Equal(t, int64(1700000000000), apiListTimeStampMap[uuid+":Default"])
@@ -77,6 +89,7 @@ func TestStaleEventForOneLabelDoesNotSkipTheOthers(t *testing.T) {
 // the label that a newer event was already applied to.
 func TestStaleRemovalKeepsTheAPIOnThatLabel(t *testing.T) {
 	uuid := "5d4c3b2a-1f0e-4d9c-8b7a-6e5f4d3c2b1a"
+	clearTimestampsAfterTest(t, uuid, "Default", "Prod")
 	apiList := &types.APIList{List: []types.API{{UUID: uuid, Name: "PizzaShack", Version: "v1"}}}
 	xds.MarshalAPIMetataAndReturnList(apiList, nil, "Default")
 	xds.MarshalAPIMetataAndReturnList(apiList, nil, "Prod")
